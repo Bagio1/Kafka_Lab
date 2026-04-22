@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  validate-compose:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose configuration
+        run: docker compose config
+
+  validate-api-service:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: services/api-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install API service dependencies
+        run: npm install
+
+      - name: Load API service modules
+        run: >-
+          node -e "require('./src/app'); require('./src/config'); require('./src/utils/validation');
+          require('./src/utils/proxy'); require('./src/routes/reviews'); require('./src/routes/reports');
+          require('./src/kafka/producer'); console.log('api-service modules ok')"
+
+  validate-data-service:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: services/data-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install data service dependencies
+        run: npm install
+
+      - name: Load data service modules
+        run: >-
+          node -e "require('./src/app'); require('./src/config'); require('./src/db/pool');
+          require('./src/kafka/consumer'); require('./src/utils/query'); require('./src/routes/search');
+          require('./src/routes/reports'); require('./src/services/reviews');
+          require('./src/services/consumer-loop'); console.log('data-service modules ok')"
+
+  validate-frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check services/frontend/api.js
+          node --check services/frontend/ui.js
+          node --check services/frontend/handlers.js
+          node --check services/frontend/app.js
