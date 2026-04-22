@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Restaurant Reviews Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Restaurant Reviews Dashboard</h1>
+      <p>Submit reviews and view reports directly in the browser.</p>
+    </header>
+
+    <section class="card">
+      <h2>API Settings</h2>
+      <label>API Base URL</label>
+      <input id="apiBaseUrl" type="text" value="http://localhost:8080" />
+      <button id="checkHealthBtn">Check API Health</button>
+      <pre id="healthResult">Waiting for check...</pre>
+    </section>
+
+    <section class="card">
+      <h2>Create Review</h2>
+      <form id="reviewForm">
+        <div class="grid">
+          <div>
+            <label>Restaurant Name</label>
+            <input id="restaurantName" required value="Pasta House" />
+          </div>
+          <div>
+            <label>City</label>
+            <input id="restaurantCity" required value="Moscow" />
+          </div>
+          <div>
+            <label>User Name</label>
+            <input id="userName" required value="Anna" />
+          </div>
+          <div>
+            <label>Rating</label>
+            <input id="rating" type="number" min="1" max="5" required value="5" />
+          </div>
+        </div>
+        <label>Comment</label>
+        <textarea id="comment" rows="3">Amazing food and cozy place</textarea>
+        <button type="submit">Submit Review</button>
+      </form>
+      <pre id="reviewResult">No review sent yet.</pre>
+    </section>
+
+    <section class="card">
+      <h2>Search Reviews</h2>
+      <div class="grid">
+        <div>
+          <label>City</label>
+          <input id="searchCity" value="Moscow" />
+        </div>
+        <div>
+          <label>Restaurant Name</label>
+          <input id="searchRestaurant" value="Pasta" />
+        </div>
+        <div>
+          <label>Minimum Rating</label>
+          <input id="searchMinRating" type="number" min="1" max="5" value="4" />
+        </div>
+      </div>
+      <button id="searchBtn">Search Reviews</button>
+      <pre id="searchResult">No search run yet.</pre>
+    </section>
+
+    <section class="card">
+      <h2>Reports</h2>
+      <div class="grid">
+        <div>
+          <label>Report City</label>
+          <input id="reportCity" value="Moscow" />
+        </div>
+        <div>
+          <label>Limit</label>
+          <input id="reportLimit" type="number" min="1" value="10" />
+        </div>
+      </div>
+      <div class="actions">
+        <button id="topRatedBtn">Top Restaurants by Rating</button>
+        <button id="reviewsPerDayBtn">Reviews Per Day</button>
+        <button id="mostReviewedBtn">Most Reviewed Restaurants</button>
+      </div>
+      <pre id="reportResult">No report loaded yet.</pre>
+    </section>
+  </div>
+
+  <!-- Load small browser modules in dependency order. -->
+  <script src="api.js"></script>
+  <script src="ui.js"></script>
+  <script src="handlers.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

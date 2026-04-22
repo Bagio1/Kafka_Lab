@@ -1,0 +1,18 @@
+# Use a small Node.js image.
+FROM node:20-alpine
+
+# Set the working folder inside the container.
+WORKDIR /app
+
+# Copy package files and install dependencies.
+COPY package*.json ./
+RUN npm install --omit=dev
+
+# Copy the application source code.
+COPY src ./src
+
+# Expose the API port.
+EXPOSE 8080
+
+# Start the API service.
+CMD ["npm", "start"]

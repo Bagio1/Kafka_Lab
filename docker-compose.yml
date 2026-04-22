@@ -1,0 +1,216 @@
+services:
+  # PostgreSQL database for restaurants and reviews.
+  postgres:
+    # Official lightweight PostgreSQL image.
+    image: postgres:16-alpine
+    # Fixed container name for easier docker inspection.
+    container_name: restaurant-postgres
+    # Restart automatically unless stopped manually.
+    restart: unless-stopped
+    environment:
+      # Database name created on first startup.
+      POSTGRES_DB: ${POSTGRES_DB:-restaurant_reviews}
+      # PostgreSQL admin username.
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      # PostgreSQL admin password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      # Expose PostgreSQL to the host machine.
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Persist PostgreSQL data between container restarts.
+      - postgres_data:/var/lib/postgresql/data
+      # Run the schema and seed script during initial database setup.
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      # Put PostgreSQL on the shared internal app network.
+      - restaurant-net
+    healthcheck:
+      # Check that PostgreSQL is ready to accept connections.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-restaurant_reviews}"]
+      # Run the health check every 5 seconds.
+      interval: 5s
+      # Fail the health check if it takes too long.
+      timeout: 5s
+      # Retry several times before marking the service unhealthy.
+      retries: 20
+
+  # Kafka broker for asynchronous review events.
+  kafka:
+    # Kafka broker image used for the event queue.
+    image: apache/kafka:3.7.1
+    # Fixed container name for easier logs and debugging.
+    container_name: restaurant-kafka
+    # Keep Kafka running after unexpected stops.
+    restart: unless-stopped
+    environment:
+      # Single broker node identifier.
+      KAFKA_NODE_ID: 1
+      # Run this Kafka node as both broker and controller.
+      KAFKA_PROCESS_ROLES: broker,controller
+      # Internal broker, controller, and external host listeners.
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      # Advertise internal and host-accessible Kafka addresses.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      # Map each listener name to its protocol.
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      # Choose the listener used for controller traffic.
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Single-node controller quorum configuration.
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # Use the internal listener for broker-to-broker communication.
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # Allow single-broker topic replication for this lab setup.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # Allow transactions on a single broker.
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      # Minimum in-sync replicas for transaction state writes.
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Reduce consumer group rebalance delay in development.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Automatically create topics when first used.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Static cluster ID required by KRaft mode.
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ports:
+      # Publish Kafka external listener to the host.
+      - "9094:9094"
+    networks:
+      # Put Kafka on the shared internal app network.
+      - restaurant-net
+    healthcheck:
+      # Verify Kafka responds to topic listing commands.
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      # Run the health check every 10 seconds.
+      interval: 10s
+      # Stop waiting after 10 seconds per check.
+      timeout: 10s
+      # Give Kafka enough retries while it starts.
+      retries: 12
+
+  # Web interface for viewing Kafka topics and messages.
+  kafka-ui:
+    # UI container for inspecting Kafka topics and messages.
+    image: provectuslabs/kafka-ui:latest
+    # Fixed container name for easier access.
+    container_name: restaurant-kafka-ui
+    # Restart the UI unless it is stopped manually.
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        # Start Kafka UI only after Kafka is healthy.
+        condition: service_healthy
+    environment:
+      # Display name shown inside the Kafka UI.
+      KAFKA_CLUSTERS_0_NAME: local
+      # Internal Kafka bootstrap server used by the UI.
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      # Expose Kafka UI in the browser.
+      - "${KAFKA_UI_PORT:-8085}:8080"
+    networks:
+      # Attach Kafka UI to the shared internal network.
+      - restaurant-net
+
+  # Internal service that consumes Kafka messages and writes to PostgreSQL.
+  data-service:
+    build:
+      # Build the image from the local service source.
+      context: ./services/data-service
+    # Fixed container name for easier logs and inspection.
+    container_name: restaurant-data-service
+    # Restart automatically if the service exits.
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        # Wait until PostgreSQL is healthy before starting.
+        condition: service_healthy
+      kafka:
+        # Wait until Kafka is healthy before starting.
+        condition: service_healthy
+    environment:
+      # Internal HTTP port for the data service.
+      PORT: 8081
+      # PostgreSQL hostname inside the Docker network.
+      PGHOST: postgres
+      # PostgreSQL port inside the Docker network.
+      PGPORT: 5432
+      # Database name used by the service.
+      PGDATABASE: ${POSTGRES_DB:-restaurant_reviews}
+      # Database username used by the service.
+      PGUSER: ${POSTGRES_USER:-postgres}
+      # Database password used by the service.
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Internal Kafka broker address used by the consumer.
+      KAFKA_BROKERS: kafka:9092
+      # Topic name for new review events.
+      KAFKA_TOPIC_REVIEWS_CREATED: ${KAFKA_TOPIC_REVIEWS_CREATED:-reviews.created}
+      # Kafka consumer group for the data service.
+      KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-data-service}
+    expose:
+      # Make the service reachable to other containers without publishing it to the host.
+      - "8081"
+    networks:
+      # Attach the data service to the shared internal network.
+      - restaurant-net
+
+  # Public API service that accepts requests from the user or frontend.
+  api-service:
+    build:
+      # Build the image from the local API service source.
+      context: ./services/api-service
+    # Fixed container name for easier inspection.
+    container_name: restaurant-api-service
+    # Restart automatically if the service crashes.
+    restart: unless-stopped
+    depends_on:
+      data-service:
+        # Start after the data service process is running.
+        condition: service_started
+      kafka:
+        # Wait until Kafka is healthy before starting.
+        condition: service_healthy
+    environment:
+      # Public API HTTP port inside the container.
+      PORT: 8080
+      # Internal URL used to call the data service.
+      DATA_SERVICE_URL: http://data-service:8081
+      # Internal Kafka broker address used by the producer.
+      KAFKA_BROKERS: kafka:9092
+      # Topic name for published review events.
+      KAFKA_TOPIC_REVIEWS_CREATED: ${KAFKA_TOPIC_REVIEWS_CREATED:-reviews.created}
+    ports:
+      # Publish the API so the browser and host can reach it.
+      - "${API_PORT:-8080}:8080"
+    networks:
+      # Attach the API service to the shared internal network.
+      - restaurant-net
+
+  # Simple browser frontend served on localhost:3000.
+  frontend:
+    build:
+      # Build the static frontend image from the local source.
+      context: ./services/frontend
+    # Fixed container name for easier inspection.
+    container_name: restaurant-frontend
+    # Restart automatically if the web container stops.
+    restart: unless-stopped
+    depends_on:
+      api-service:
+        # Start after the API service process begins running.
+        condition: service_started
+    ports:
+      # Publish the frontend website to the host browser.
+      - "${FRONTEND_PORT:-3000}:80"
+    networks:
+      # Attach the frontend to the shared internal network.
+      - restaurant-net
+
+volumes:
+  # Named volume that stores PostgreSQL data persistently.
+  postgres_data:
+
+networks:
+  restaurant-net:
+    # Simple bridge network for internal service-to-service communication.
+    driver: bridge
